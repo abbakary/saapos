@@ -1,0 +1,353 @@
+import { v4 as uuid } from 'uuid';
+import type {
+  Company,
+  User,
+  Category,
+  Product,
+  Customer,
+  Supplier,
+  Transaction,
+  BusinessType,
+} from '@/lib/types';
+
+// Demo company data based on business type
+export function createDemoCompany(type: BusinessType, name: string): Company {
+  return {
+    id: uuid(),
+    name,
+    type,
+    currency: 'USD',
+    currencySymbol: '$',
+    subscriptionPlan: 'pro',
+    isActive: true,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+}
+
+export function createDemoUser(companyId: string, email: string, name: string, role: 'admin' | 'manager' | 'cashier' = 'admin'): User {
+  return {
+    id: uuid(),
+    companyId,
+    email,
+    name,
+    role,
+    isActive: true,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+}
+
+// Category templates by business type
+const categoryTemplates: Record<BusinessType, { name: string; subcategories: string[] }[]> = {
+  retail: [
+    { name: 'Electronics', subcategories: ['Phones', 'Accessories', 'Computers'] },
+    { name: 'Clothing', subcategories: ['Men', 'Women', 'Kids'] },
+    { name: 'Food & Beverages', subcategories: ['Snacks', 'Drinks', 'Dairy'] },
+    { name: 'Household', subcategories: ['Cleaning', 'Kitchen', 'Decor'] },
+    { name: 'Personal Care', subcategories: ['Skincare', 'Haircare', 'Hygiene'] },
+  ],
+  pharmacy: [
+    { name: 'Prescription Drugs', subcategories: ['Antibiotics', 'Pain Relief', 'Chronic Care'] },
+    { name: 'Over The Counter', subcategories: ['Cold & Flu', 'Vitamins', 'First Aid'] },
+    { name: 'Personal Care', subcategories: ['Skincare', 'Oral Care', 'Baby Care'] },
+    { name: 'Medical Devices', subcategories: ['Monitors', 'Supports', 'Mobility'] },
+    { name: 'Health Foods', subcategories: ['Supplements', 'Diet', 'Organic'] },
+  ],
+  building: [
+    { name: 'Lumber', subcategories: ['Plywood', 'Boards', 'Beams'] },
+    { name: 'Cement & Concrete', subcategories: ['Cement Bags', 'Blocks', 'Sand'] },
+    { name: 'Steel & Metal', subcategories: ['Rebar', 'Sheets', 'Pipes'] },
+    { name: 'Plumbing', subcategories: ['Pipes', 'Fittings', 'Fixtures'] },
+    { name: 'Electrical', subcategories: ['Wires', 'Switches', 'Panels'] },
+    { name: 'Paint & Finishes', subcategories: ['Interior', 'Exterior', 'Coatings'] },
+  ],
+  wholesale: [
+    { name: 'Food & Beverages', subcategories: ['Canned Goods', 'Beverages', 'Frozen'] },
+    { name: 'Cleaning Supplies', subcategories: ['Detergents', 'Chemicals', 'Tools'] },
+    { name: 'Paper Products', subcategories: ['Tissues', 'Packaging', 'Office'] },
+    { name: 'Personal Care', subcategories: ['Toiletries', 'Cosmetics', 'Health'] },
+    { name: 'Household Items', subcategories: ['Plasticware', 'Glassware', 'Kitchen'] },
+  ],
+};
+
+export function createDemoCategories(companyId: string, businessType: BusinessType): Category[] {
+  const categories: Category[] = [];
+  const templates = categoryTemplates[businessType];
+  
+  templates.forEach((template, index) => {
+    const parentId = uuid();
+    
+    // Parent category
+    categories.push({
+      id: parentId,
+      companyId,
+      name: template.name,
+      sortOrder: index,
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    
+    // Subcategories
+    template.subcategories.forEach((subName, subIndex) => {
+      categories.push({
+        id: uuid(),
+        companyId,
+        parentId,
+        name: subName,
+        sortOrder: subIndex,
+        isActive: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    });
+  });
+  
+  return categories;
+}
+
+// Product templates by business type
+const productTemplates: Record<BusinessType, Partial<Product>[]> = {
+  retail: [
+    { name: 'iPhone Case', sku: 'ACC-001', costPrice: 5, sellingPrice: 15, unit: 'piece', quantity: 100 },
+    { name: 'USB Cable', sku: 'ACC-002', costPrice: 2, sellingPrice: 8, unit: 'piece', quantity: 200 },
+    { name: 'T-Shirt Basic', sku: 'CLT-001', costPrice: 8, sellingPrice: 25, unit: 'piece', quantity: 50 },
+    { name: 'Jeans Denim', sku: 'CLT-002', costPrice: 20, sellingPrice: 55, unit: 'piece', quantity: 30 },
+    { name: 'Coca Cola 500ml', sku: 'BEV-001', costPrice: 0.5, sellingPrice: 1.5, unit: 'piece', quantity: 500 },
+    { name: 'Chips Large', sku: 'SNK-001', costPrice: 1, sellingPrice: 3, unit: 'piece', quantity: 200 },
+    { name: 'Hand Soap', sku: 'HYG-001', costPrice: 1.5, sellingPrice: 4, unit: 'piece', quantity: 150 },
+    { name: 'Kitchen Cleaner', sku: 'CLN-001', costPrice: 2, sellingPrice: 6, unit: 'piece', quantity: 100 },
+  ],
+  pharmacy: [
+    { name: 'Paracetamol 500mg', sku: 'MED-001', costPrice: 2, sellingPrice: 5, unit: 'box', quantity: 200, requiresPrescription: false },
+    { name: 'Amoxicillin 500mg', sku: 'MED-002', costPrice: 8, sellingPrice: 15, unit: 'box', quantity: 100, requiresPrescription: true },
+    { name: 'Vitamin C 1000mg', sku: 'VIT-001', costPrice: 5, sellingPrice: 12, unit: 'piece', quantity: 150 },
+    { name: 'Blood Pressure Monitor', sku: 'DEV-001', costPrice: 25, sellingPrice: 50, unit: 'piece', quantity: 20 },
+    { name: 'First Aid Kit', sku: 'KIT-001', costPrice: 10, sellingPrice: 25, unit: 'piece', quantity: 30 },
+    { name: 'Hand Sanitizer 250ml', sku: 'HYG-001', costPrice: 2, sellingPrice: 6, unit: 'piece', quantity: 200 },
+    { name: 'Face Mask (50 pack)', sku: 'PPE-001', costPrice: 5, sellingPrice: 12, unit: 'box', quantity: 100 },
+    { name: 'Insulin Syringes', sku: 'SYR-001', costPrice: 8, sellingPrice: 15, unit: 'box', quantity: 80, requiresPrescription: true },
+  ],
+  building: [
+    { name: 'Portland Cement 50kg', sku: 'CEM-001', costPrice: 8, sellingPrice: 12, unit: 'piece', quantity: 500, allowDecimalQuantity: false },
+    { name: 'Rebar 12mm (6m)', sku: 'STL-001', costPrice: 6, sellingPrice: 10, unit: 'piece', quantity: 300 },
+    { name: 'Plywood 4x8 ft', sku: 'WOD-001', costPrice: 25, sellingPrice: 40, unit: 'piece', quantity: 100 },
+    { name: 'Sand (per ton)', sku: 'AGG-001', costPrice: 30, sellingPrice: 50, unit: 'kg', quantity: 50000, allowDecimalQuantity: true },
+    { name: 'PVC Pipe 4 inch (6m)', sku: 'PIP-001', costPrice: 12, sellingPrice: 20, unit: 'piece', quantity: 150 },
+    { name: 'Electrical Wire (per m)', sku: 'ELE-001', costPrice: 1, sellingPrice: 2.5, unit: 'meter', quantity: 5000, allowDecimalQuantity: true },
+    { name: 'Paint Emulsion 20L', sku: 'PNT-001', costPrice: 40, sellingPrice: 65, unit: 'piece', quantity: 80 },
+    { name: 'Roofing Sheets', sku: 'ROF-001', costPrice: 15, sellingPrice: 25, unit: 'piece', quantity: 200 },
+  ],
+  wholesale: [
+    { name: 'Rice 25kg Bag', sku: 'GRN-001', costPrice: 20, sellingPrice: 28, unit: 'piece', quantity: 200 },
+    { name: 'Cooking Oil 20L', sku: 'OIL-001', costPrice: 30, sellingPrice: 42, unit: 'piece', quantity: 150 },
+    { name: 'Sugar 50kg', sku: 'GRN-002', costPrice: 35, sellingPrice: 48, unit: 'piece', quantity: 100 },
+    { name: 'Detergent 5kg', sku: 'CLN-001', costPrice: 8, sellingPrice: 14, unit: 'piece', quantity: 300, bulkPricing: [{ minQuantity: 10, price: 13 }, { minQuantity: 50, price: 12 }] },
+    { name: 'Toilet Paper (48 rolls)', sku: 'PPR-001', costPrice: 15, sellingPrice: 24, unit: 'pack', quantity: 200 },
+    { name: 'Soft Drinks (24 pack)', sku: 'BEV-001', costPrice: 10, sellingPrice: 16, unit: 'pack', quantity: 400, bulkPricing: [{ minQuantity: 10, price: 15 }, { minQuantity: 50, price: 14 }] },
+    { name: 'Canned Beans (case of 24)', sku: 'CAN-001', costPrice: 18, sellingPrice: 28, unit: 'box', quantity: 150 },
+    { name: 'Flour 25kg', sku: 'GRN-003', costPrice: 15, sellingPrice: 22, unit: 'piece', quantity: 180 },
+  ],
+};
+
+export function createDemoProducts(companyId: string, businessType: BusinessType, categories: Category[]): Product[] {
+  const templates = productTemplates[businessType];
+  const activeCategories = categories.filter(c => !c.parentId); // Only parent categories
+  
+  return templates.map((template, index) => {
+    const category = activeCategories[index % activeCategories.length];
+    const expiryDate = businessType === 'pharmacy' 
+      ? new Date(Date.now() + Math.random() * 365 * 24 * 60 * 60 * 1000) // Random expiry within a year
+      : undefined;
+    
+    return {
+      id: uuid(),
+      companyId,
+      categoryId: category.id,
+      sku: template.sku!,
+      name: template.name!,
+      costPrice: template.costPrice!,
+      sellingPrice: template.sellingPrice!,
+      quantity: template.quantity!,
+      minStock: 10,
+      unit: template.unit || 'piece',
+      allowDecimalQuantity: template.allowDecimalQuantity ?? false,
+      bulkPricing: template.bulkPricing,
+      expiryDate,
+      batchNumber: businessType === 'pharmacy' ? `BATCH-${Date.now()}-${index}` : undefined,
+      requiresPrescription: template.requiresPrescription,
+      hasVariants: false,
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as Product;
+  });
+}
+
+export function createDemoCustomers(companyId: string): Customer[] {
+  const names = [
+    { name: 'John Smith', phone: '+1234567890', email: 'john@example.com' },
+    { name: 'Sarah Johnson', phone: '+1234567891', email: 'sarah@example.com' },
+    { name: 'Mike Williams', phone: '+1234567892', email: 'mike@example.com' },
+    { name: 'Emma Brown', phone: '+1234567893', email: 'emma@example.com' },
+    { name: 'David Miller', phone: '+1234567894', email: 'david@example.com' },
+    { name: 'Lisa Davis', phone: '+1234567895', email: 'lisa@example.com' },
+    { name: 'Walk-in Customer', phone: '', email: '' },
+  ];
+  
+  return names.map((customer, index) => ({
+    id: uuid(),
+    companyId,
+    name: customer.name,
+    phone: customer.phone,
+    email: customer.email,
+    creditLimit: index === 6 ? 0 : 500 + (index * 100),
+    currentDebt: index === 6 ? 0 : Math.random() * 200,
+    loyaltyPoints: Math.floor(Math.random() * 1000),
+    priceLevel: index < 2 ? 'vip' : index < 4 ? 'wholesale' : 'regular',
+    isActive: true,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  })) as Customer[];
+}
+
+export function createDemoSuppliers(companyId: string, businessType: BusinessType): Supplier[] {
+  const suppliersByType: Record<BusinessType, { name: string; contact: string }[]> = {
+    retail: [
+      { name: 'Tech Distributors Inc', contact: 'tech@example.com' },
+      { name: 'Fashion Wholesale Co', contact: 'fashion@example.com' },
+      { name: 'Food & Beverage Supply', contact: 'food@example.com' },
+    ],
+    pharmacy: [
+      { name: 'MediPharma Distributors', contact: 'medi@example.com' },
+      { name: 'HealthCare Supplies', contact: 'health@example.com' },
+      { name: 'Medical Equipment Co', contact: 'equip@example.com' },
+    ],
+    building: [
+      { name: 'Cement & Steel Corp', contact: 'cement@example.com' },
+      { name: 'Lumber & Wood Supply', contact: 'lumber@example.com' },
+      { name: 'Plumbing & Electrical', contact: 'plumb@example.com' },
+    ],
+    wholesale: [
+      { name: 'Bulk Foods International', contact: 'bulk@example.com' },
+      { name: 'Consumer Goods Wholesale', contact: 'consumer@example.com' },
+      { name: 'Industrial Supplies Ltd', contact: 'industrial@example.com' },
+    ],
+  };
+  
+  return suppliersByType[businessType].map(supplier => ({
+    id: uuid(),
+    companyId,
+    name: supplier.name,
+    contactPerson: supplier.contact.split('@')[0],
+    email: supplier.contact,
+    phone: '+1234567800',
+    currentDebt: Math.random() * 1000,
+    isActive: true,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  })) as Supplier[];
+}
+
+export function createDemoTransactions(
+  companyId: string,
+  products: Product[],
+  customers: Customer[],
+  cashierName: string
+): Transaction[] {
+  const transactions: Transaction[] = [];
+  const statuses: ('completed' | 'pending')[] = ['completed', 'completed', 'completed', 'pending'];
+  const paymentMethods: ('cash' | 'card' | 'credit')[] = ['cash', 'cash', 'card', 'credit'];
+  
+  // Generate 20 sample transactions over the past 30 days
+  for (let i = 0; i < 20; i++) {
+    const date = new Date();
+    date.setDate(date.getDate() - Math.floor(Math.random() * 30));
+    
+    const numItems = 1 + Math.floor(Math.random() * 4);
+    const items = [];
+    let subtotal = 0;
+    
+    for (let j = 0; j < numItems; j++) {
+      const product = products[Math.floor(Math.random() * products.length)];
+      const quantity = 1 + Math.floor(Math.random() * 5);
+      const total = product.sellingPrice * quantity;
+      subtotal += total;
+      
+      items.push({
+        id: uuid(),
+        productId: product.id,
+        productName: product.name,
+        sku: product.sku,
+        quantity,
+        unit: product.unit,
+        unitPrice: product.sellingPrice,
+        costPrice: product.costPrice,
+        discountAmount: 0,
+        discountPercent: 0,
+        total,
+      });
+    }
+    
+    const customer = customers[Math.floor(Math.random() * customers.length)];
+    const status = statuses[Math.floor(Math.random() * statuses.length)];
+    const paymentMethod = paymentMethods[Math.floor(Math.random() * paymentMethods.length)];
+    const taxAmount = subtotal * 0.1;
+    const total = subtotal + taxAmount;
+    
+    transactions.push({
+      id: uuid(),
+      companyId,
+      transactionNumber: `TXN-${String(i + 1).padStart(5, '0')}`,
+      type: 'sale',
+      status,
+      customerId: customer.id,
+      customerName: customer.name,
+      items,
+      subtotal,
+      discountAmount: 0,
+      discountPercent: 0,
+      taxAmount,
+      taxPercent: 10,
+      total,
+      paymentMethod,
+      amountPaid: paymentMethod === 'credit' ? 0 : total,
+      change: 0,
+      amountDue: paymentMethod === 'credit' ? total : 0,
+      cashierId: uuid(),
+      cashierName,
+      syncStatus: 'synced',
+      createdAt: date,
+      updatedAt: date,
+    } as Transaction);
+  }
+  
+  return transactions.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+}
+
+// Initialize demo data for a company
+export async function initializeDemoData(
+  businessType: BusinessType,
+  companyName: string,
+  userName: string,
+  userEmail: string
+) {
+  const company = createDemoCompany(businessType, companyName);
+  const user = createDemoUser(company.id, userEmail, userName, 'admin');
+  const categories = createDemoCategories(company.id, businessType);
+  const products = createDemoProducts(company.id, businessType, categories);
+  const customers = createDemoCustomers(company.id);
+  const suppliers = createDemoSuppliers(company.id, businessType);
+  const transactions = createDemoTransactions(company.id, products, customers, userName);
+  
+  return {
+    company,
+    user,
+    categories,
+    products,
+    customers,
+    suppliers,
+    transactions,
+  };
+}
