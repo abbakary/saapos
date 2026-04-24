@@ -351,3 +351,134 @@ export async function initializeDemoData(
     transactions,
   };
 }
+
+// Pre-generated mock data for default company
+const defaultCompanyId = 'company-1';
+
+export const mockCategories: Category[] = createDemoCategories(defaultCompanyId, 'retail');
+export const mockProducts: Product[] = createDemoProducts(defaultCompanyId, 'retail', mockCategories);
+export const mockCustomers: Customer[] = createDemoCustomers(defaultCompanyId);
+export const mockSuppliers: Supplier[] = createDemoSuppliers(defaultCompanyId, 'retail');
+export const mockTransactions: Transaction[] = createDemoTransactions(
+  defaultCompanyId,
+  mockProducts,
+  mockCustomers,
+  'Demo User'
+);
+
+// Purchase orders mock
+import type { PurchaseOrder } from '@/lib/types';
+
+export const mockPurchaseOrders: PurchaseOrder[] = [
+  {
+    id: uuid(),
+    companyId: defaultCompanyId,
+    orderNumber: 'PO-00001',
+    supplierId: mockSuppliers[0]?.id || '',
+    supplierName: mockSuppliers[0]?.name || 'Tech Distributors Inc',
+    status: 'received',
+    items: [
+      {
+        id: uuid(),
+        productId: mockProducts[0]?.id || '',
+        productName: mockProducts[0]?.name || 'iPhone Case',
+        sku: mockProducts[0]?.sku || 'ACC-001',
+        orderedQuantity: 100,
+        receivedQuantity: 100,
+        unit: 'piece',
+        unitCost: 5,
+        total: 500,
+      },
+    ],
+    subtotal: 500,
+    discountAmount: 0,
+    taxAmount: 50,
+    shippingCost: 20,
+    otherCosts: 0,
+    total: 570,
+    amountPaid: 570,
+    amountDue: 0,
+    expectedDate: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
+    receivedDate: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
+    syncStatus: 'synced',
+    createdAt: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000),
+    updatedAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
+  },
+  {
+    id: uuid(),
+    companyId: defaultCompanyId,
+    orderNumber: 'PO-00002',
+    supplierId: mockSuppliers[1]?.id || '',
+    supplierName: mockSuppliers[1]?.name || 'Fashion Wholesale Co',
+    status: 'ordered',
+    items: [
+      {
+        id: uuid(),
+        productId: mockProducts[2]?.id || '',
+        productName: mockProducts[2]?.name || 'T-Shirt Basic',
+        sku: mockProducts[2]?.sku || 'CLT-001',
+        orderedQuantity: 50,
+        receivedQuantity: 0,
+        unit: 'piece',
+        unitCost: 8,
+        total: 400,
+      },
+      {
+        id: uuid(),
+        productId: mockProducts[3]?.id || '',
+        productName: mockProducts[3]?.name || 'Jeans Denim',
+        sku: mockProducts[3]?.sku || 'CLT-002',
+        orderedQuantity: 30,
+        receivedQuantity: 0,
+        unit: 'piece',
+        unitCost: 20,
+        total: 600,
+      },
+    ],
+    subtotal: 1000,
+    discountAmount: 50,
+    taxAmount: 95,
+    shippingCost: 30,
+    otherCosts: 0,
+    total: 1075,
+    amountPaid: 500,
+    amountDue: 575,
+    expectedDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
+    syncStatus: 'synced',
+    createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+    updatedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+  },
+  {
+    id: uuid(),
+    companyId: defaultCompanyId,
+    orderNumber: 'PO-00003',
+    supplierId: mockSuppliers[2]?.id || '',
+    supplierName: mockSuppliers[2]?.name || 'Food & Beverage Supply',
+    status: 'partial',
+    items: [
+      {
+        id: uuid(),
+        productId: mockProducts[4]?.id || '',
+        productName: mockProducts[4]?.name || 'Coca Cola 500ml',
+        sku: mockProducts[4]?.sku || 'BEV-001',
+        orderedQuantity: 500,
+        receivedQuantity: 300,
+        unit: 'piece',
+        unitCost: 0.5,
+        total: 250,
+      },
+    ],
+    subtotal: 250,
+    discountAmount: 0,
+    taxAmount: 25,
+    shippingCost: 15,
+    otherCosts: 0,
+    total: 290,
+    amountPaid: 150,
+    amountDue: 140,
+    expectedDate: new Date(Date.now() + 1 * 24 * 60 * 60 * 1000),
+    syncStatus: 'synced',
+    createdAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
+    updatedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+  },
+];
