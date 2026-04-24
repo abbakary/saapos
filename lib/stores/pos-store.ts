@@ -1,24 +1,55 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { v4 as uuid } from 'uuid';
-import type { CartItem, Product, Customer, Transaction, PaymentMethod, ProductVariant } from '@/lib/types';
+import type { Customer, Transaction, PaymentMethod, UnitType } from '@/lib/types';
 import { db, addToSyncQueue } from '@/lib/db/dexie';
 import { useAuthStore } from './auth-store';
 
+export interface CartItem {
+  productId: string;
+  name: string;
+  sku: string;
+  price: number;
+  quantity: number;
+  unit: UnitType;
+  taxRate?: number;
+  discount: number;
+  variantId?: string;
+  variantName?: string;
+  batchNumber?: string;
+  expiryDate?: Date;
+}
+
+export interface Payment {
+  method: PaymentMethod;
+  amount: number;
+  reference?: string;
+}
+
+export interface HeldTransaction {
+  id: string;
+  items: CartItem[];
+  customer: Customer | null;
+  createdAt: Date;
+}
+
 interface POSState {
   // Cart
-  cart: CartItem[];
+  items: CartItem[];
   selectedCustomer: Customer | null;
   
   // Held transactions
-  heldTransactions: { id: string; cart: CartItem[]; customer: Customer | null; createdAt: Date }[];
+  heldTransactions: HeldTransaction[];
   
   // Discounts
-  cartDiscount: number;
-  cartDiscountType: 'percent' | 'amount';
+  globalDiscount: number;
+  globalDiscountType: 'percentage' | 'fixed';
   
   // Tax
   taxRate: number;
+  
+  // Payments
+  payments: Payment[];
   
   // UI State
   isPaymentModalOpen: boolean;
@@ -27,19 +58,25 @@ interface POSState {
   searchQuery: string;
 }
 
+interface POSComputed {
+  subtotal: number;
+  discountAmount: number;
+  taxAmount: number;
+  total: number;
+}
+
 interface POSActions {
   // Cart operations
-  addToCart: (product: Product, quantity?: number, variant?: ProductVariant, customPrice?: number) => void;
-  updateCartItemQuantity: (itemId: string, quantity: number) => void;
-  updateCartItemPrice: (itemId: string, price: number) => void;
-  removeFromCart: (itemId: string) => void;
+  addItem: (item: CartItem) => void;
+  updateQuantity: (index: number, quantity: number) => void;
+  updateItemPrice: (index: number, price: number) => void;
+  updateItemDiscount: (index: number, discount: number) => void;
+  removeItem: (index: number) => void;
   clearCart: () => void;
   
-  // Item discount
-  applyItemDiscount: (itemId: string, discount: number, type: 'percent' | 'amount') => void;
-  
-  // Cart discount
-  setCartDiscount: (discount: number, type: 'percent' | 'amount') => void;
+  // Global discount
+  setGlobalDiscount: (discount: number) => void;
+  setGlobalDiscountType: (type: 'percentage' | 'fixed') => void;
   
   // Customer
   setSelectedCustomer: (customer: Customer | null) => void;
@@ -50,147 +87,136 @@ interface POSActions {
   deleteHeldTransaction: (id: string) => void;
   
   // Payment
-  openPaymentModal: () => void;
-  closePaymentModal: () => void;
-  processPayment: (paymentMethod: PaymentMethod, amountPaid: number) => Promise<Transaction | null>;
+  addPayment: (payment: Payment) => void;
+  removePayment: (index: number) => void;
+  clearPayments: () => void;
+  
+  // Complete sale
+  completeSale: (cashierId: string) => Promise<Transaction | null>;
   
   // UI
   setSelectedCategory: (categoryId: string | null) => void;
   setSearchQuery: (query: string) => void;
+  openPaymentModal: () => void;
+  closePaymentModal: () => void;
   openCustomerModal: () => void;
   closeCustomerModal: () => void;
-  
-  // Calculated values
-  getSubtotal: () => number;
-  getDiscountAmount: () => number;
-  getTaxAmount: () => number;
-  getTotal: () => number;
 }
 
-export const usePOSStore = create<POSState & POSActions>()(
+const calculateSubtotal = (items: CartItem[]) => {
+  return items.reduce((sum, item) => {
+    const itemTotal = item.price * item.quantity;
+    const itemDiscount = item.discount > 0 ? itemTotal * (item.discount / 100) : 0;
+    return sum + (itemTotal - itemDiscount);
+  }, 0);
+};
+
+const calculateDiscountAmount = (subtotal: number, globalDiscount: number, globalDiscountType: 'percentage' | 'fixed') => {
+  if (globalDiscountType === 'percentage') {
+    return subtotal * (globalDiscount / 100);
+  }
+  return globalDiscount;
+};
+
+const calculateTaxAmount = (subtotal: number, discountAmount: number, taxRate: number) => {
+  const taxableAmount = subtotal - discountAmount;
+  return taxableAmount * (taxRate / 100);
+};
+
+export const usePOSStore = create<POSState & POSComputed & POSActions>()(
   persist(
     (set, get) => ({
-      cart: [],
+      items: [],
       selectedCustomer: null,
       heldTransactions: [],
-      cartDiscount: 0,
-      cartDiscountType: 'percent',
-      taxRate: 10, // 10% default tax
+      globalDiscount: 0,
+      globalDiscountType: 'percentage',
+      taxRate: 0, // 0% default tax
+      payments: [],
       isPaymentModalOpen: false,
       isCustomerModalOpen: false,
       selectedCategory: null,
       searchQuery: '',
+      
+      // Computed values
+      get subtotal() {
+        return calculateSubtotal(get().items);
+      },
+      get discountAmount() {
+        return calculateDiscountAmount(get().subtotal, get().globalDiscount, get().globalDiscountType);
+      },
+      get taxAmount() {
+        return calculateTaxAmount(get().subtotal, get().discountAmount, get().taxRate);
+      },
+      get total() {
+        return get().subtotal - get().discountAmount + get().taxAmount;
+      },
 
-      addToCart: (product: Product, quantity = 1, variant?: ProductVariant, customPrice?: number) => {
-        const { cart } = get();
+      addItem: (item: CartItem) => {
+        const { items } = get();
         
         // Check if item already exists
-        const existingIndex = cart.findIndex(
-          item => item.productId === product.id && item.variantId === variant?.id
+        const existingIndex = items.findIndex(
+          i => i.productId === item.productId && i.variantId === item.variantId
         );
         
         if (existingIndex >= 0) {
           // Update quantity
-          const newCart = [...cart];
-          newCart[existingIndex].quantity += quantity;
-          newCart[existingIndex].total = newCart[existingIndex].quantity * newCart[existingIndex].unitPrice;
-          set({ cart: newCart });
+          const newItems = [...items];
+          newItems[existingIndex].quantity += item.quantity;
+          set({ items: newItems });
         } else {
           // Add new item
-          const unitPrice = customPrice ?? variant?.sellingPrice ?? product.sellingPrice;
-          const newItem: CartItem = {
-            id: uuid(),
-            productId: product.id,
-            product,
-            variantId: variant?.id,
-            variant,
-            quantity,
-            unit: product.unit,
-            unitPrice,
-            customPrice,
-            discountAmount: 0,
-            discountPercent: 0,
-            total: quantity * unitPrice,
-            batchNumber: product.batchNumber,
-            expiryDate: product.expiryDate,
-          };
-          set({ cart: [...cart, newItem] });
+          set({ items: [...items, item] });
         }
       },
 
-      updateCartItemQuantity: (itemId: string, quantity: number) => {
+      updateQuantity: (index: number, quantity: number) => {
         if (quantity <= 0) {
-          get().removeFromCart(itemId);
+          get().removeItem(index);
           return;
         }
         
-        const { cart } = get();
-        const newCart = cart.map(item => {
-          if (item.id === itemId) {
-            const baseTotal = quantity * item.unitPrice;
-            const discountAmount = item.discountPercent > 0 
-              ? baseTotal * (item.discountPercent / 100)
-              : item.discountAmount;
-            return {
-              ...item,
-              quantity,
-              total: baseTotal - discountAmount,
-            };
-          }
-          return item;
-        });
-        set({ cart: newCart });
+        const { items } = get();
+        const newItems = [...items];
+        newItems[index] = { ...newItems[index], quantity };
+        set({ items: newItems });
       },
 
-      updateCartItemPrice: (itemId: string, price: number) => {
-        const { cart } = get();
-        const newCart = cart.map(item => {
-          if (item.id === itemId) {
-            return {
-              ...item,
-              unitPrice: price,
-              customPrice: price,
-              total: item.quantity * price - item.discountAmount,
-            };
-          }
-          return item;
-        });
-        set({ cart: newCart });
+      updateItemPrice: (index: number, price: number) => {
+        const { items } = get();
+        const newItems = [...items];
+        newItems[index] = { ...newItems[index], price };
+        set({ items: newItems });
       },
 
-      removeFromCart: (itemId: string) => {
-        set({ cart: get().cart.filter(item => item.id !== itemId) });
+      updateItemDiscount: (index: number, discount: number) => {
+        const { items } = get();
+        const newItems = [...items];
+        newItems[index] = { ...newItems[index], discount };
+        set({ items: newItems });
+      },
+
+      removeItem: (index: number) => {
+        set({ items: get().items.filter((_, i) => i !== index) });
       },
 
       clearCart: () => {
         set({
-          cart: [],
+          items: [],
           selectedCustomer: null,
-          cartDiscount: 0,
-          cartDiscountType: 'percent',
+          globalDiscount: 0,
+          globalDiscountType: 'percentage',
+          payments: [],
         });
       },
 
-      applyItemDiscount: (itemId: string, discount: number, type: 'percent' | 'amount') => {
-        const { cart } = get();
-        const newCart = cart.map(item => {
-          if (item.id === itemId) {
-            const baseTotal = item.quantity * item.unitPrice;
-            const discountAmount = type === 'percent' ? baseTotal * (discount / 100) : discount;
-            return {
-              ...item,
-              discountAmount: type === 'amount' ? discount : discountAmount,
-              discountPercent: type === 'percent' ? discount : 0,
-              total: baseTotal - discountAmount,
-            };
-          }
-          return item;
-        });
-        set({ cart: newCart });
+      setGlobalDiscount: (discount: number) => {
+        set({ globalDiscount: discount });
       },
 
-      setCartDiscount: (discount: number, type: 'percent' | 'amount') => {
-        set({ cartDiscount: discount, cartDiscountType: type });
+      setGlobalDiscountType: (type: 'percentage' | 'fixed') => {
+        set({ globalDiscountType: type });
       },
 
       setSelectedCustomer: (customer: Customer | null) => {
@@ -198,12 +224,12 @@ export const usePOSStore = create<POSState & POSActions>()(
       },
 
       holdTransaction: () => {
-        const { cart, selectedCustomer, heldTransactions, clearCart } = get();
-        if (cart.length === 0) return;
+        const { items, selectedCustomer, heldTransactions, clearCart } = get();
+        if (items.length === 0) return;
         
-        const held = {
+        const held: HeldTransaction = {
           id: uuid(),
-          cart: [...cart],
+          items: [...items],
           customer: selectedCustomer,
           createdAt: new Date(),
         };
@@ -218,7 +244,7 @@ export const usePOSStore = create<POSState & POSActions>()(
         
         if (held) {
           set({
-            cart: held.cart,
+            items: held.items,
             selectedCustomer: held.customer,
             heldTransactions: heldTransactions.filter(h => h.id !== id),
           });
@@ -231,24 +257,39 @@ export const usePOSStore = create<POSState & POSActions>()(
         });
       },
 
-      openPaymentModal: () => set({ isPaymentModalOpen: true }),
-      closePaymentModal: () => set({ isPaymentModalOpen: false }),
+      addPayment: (payment: Payment) => {
+        set({ payments: [...get().payments, payment] });
+      },
 
-      processPayment: async (paymentMethod: PaymentMethod, amountPaid: number) => {
-        const { cart, selectedCustomer, getSubtotal, getDiscountAmount, getTaxAmount, getTotal, clearCart, closePaymentModal } = get();
+      removePayment: (index: number) => {
+        set({ payments: get().payments.filter((_, i) => i !== index) });
+      },
+
+      clearPayments: () => {
+        set({ payments: [] });
+      },
+
+      completeSale: async (cashierId: string) => {
+        const { items, selectedCustomer, payments, clearCart } = get();
+        const subtotal = calculateSubtotal(items);
+        const discountAmount = calculateDiscountAmount(subtotal, get().globalDiscount, get().globalDiscountType);
+        const taxAmount = calculateTaxAmount(subtotal, discountAmount, get().taxRate);
+        const total = subtotal - discountAmount + taxAmount;
         
-        if (cart.length === 0) return null;
+        if (items.length === 0) return null;
         
         const authState = useAuthStore.getState();
         const { company, user } = authState;
         
         if (!company || !user) return null;
         
-        const total = getTotal();
-        const change = paymentMethod === 'cash' ? Math.max(0, amountPaid - total) : 0;
-        const amountDue = paymentMethod === 'credit' || paymentMethod === 'partial' 
-          ? total - amountPaid 
-          : 0;
+        const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
+        const change = totalPaid > total ? totalPaid - total : 0;
+        const amountDue = total - Math.min(totalPaid, total);
+        
+        // Determine payment method
+        const primaryPayment = payments[0];
+        const paymentMethod: PaymentMethod = primaryPayment?.method || 'cash';
         
         // Generate transaction number
         const txnCount = await db.transactions.where('companyId').equals(company.id).count();
@@ -262,31 +303,31 @@ export const usePOSStore = create<POSState & POSActions>()(
           status: amountDue > 0 ? 'pending' : 'completed',
           customerId: selectedCustomer?.id,
           customerName: selectedCustomer?.name ?? 'Walk-in Customer',
-          items: cart.map(item => ({
-            id: item.id,
+          items: items.map(item => ({
+            id: uuid(),
             productId: item.productId,
-            productName: item.product.name,
-            sku: item.product.sku,
+            productName: item.name,
+            sku: item.sku,
             variantId: item.variantId,
-            variantName: item.variant?.name,
+            variantName: item.variantName,
             quantity: item.quantity,
             unit: item.unit,
-            unitPrice: item.unitPrice,
-            costPrice: item.product.costPrice,
-            discountAmount: item.discountAmount,
-            discountPercent: item.discountPercent,
-            total: item.total,
+            unitPrice: item.price,
+            costPrice: item.price * 0.7, // Estimated cost
+            discountAmount: item.discount > 0 ? (item.price * item.quantity) * (item.discount / 100) : 0,
+            discountPercent: item.discount,
+            total: item.price * item.quantity * (1 - item.discount / 100),
             batchNumber: item.batchNumber,
             expiryDate: item.expiryDate,
           })),
-          subtotal: getSubtotal(),
-          discountAmount: getDiscountAmount(),
-          discountPercent: 0,
-          taxAmount: getTaxAmount(),
+          subtotal,
+          discountAmount,
+          discountPercent: get().globalDiscountType === 'percentage' ? get().globalDiscount : 0,
+          taxAmount,
           taxPercent: get().taxRate,
           total,
           paymentMethod,
-          amountPaid,
+          amountPaid: totalPaid,
           change,
           amountDue,
           cashierId: user.id,
@@ -301,7 +342,7 @@ export const usePOSStore = create<POSState & POSActions>()(
           await db.transactions.add(transaction);
           
           // Update product stock
-          for (const item of cart) {
+          for (const item of items) {
             await db.products.where('id').equals(item.productId).modify(product => {
               product.quantity -= item.quantity;
               product.updatedAt = new Date();
@@ -347,7 +388,6 @@ export const usePOSStore = create<POSState & POSActions>()(
           });
           
           clearCart();
-          closePaymentModal();
           
           return transaction;
         } catch (error) {
@@ -364,43 +404,20 @@ export const usePOSStore = create<POSState & POSActions>()(
         set({ searchQuery: query });
       },
 
+      openPaymentModal: () => set({ isPaymentModalOpen: true }),
+      closePaymentModal: () => set({ isPaymentModalOpen: false }),
       openCustomerModal: () => set({ isCustomerModalOpen: true }),
       closeCustomerModal: () => set({ isCustomerModalOpen: false }),
-
-      getSubtotal: () => {
-        return get().cart.reduce((sum, item) => sum + item.total, 0);
-      },
-
-      getDiscountAmount: () => {
-        const { cartDiscount, cartDiscountType, getSubtotal } = get();
-        const subtotal = getSubtotal();
-        
-        if (cartDiscountType === 'percent') {
-          return subtotal * (cartDiscount / 100);
-        }
-        return cartDiscount;
-      },
-
-      getTaxAmount: () => {
-        const { taxRate, getSubtotal, getDiscountAmount } = get();
-        const taxableAmount = getSubtotal() - getDiscountAmount();
-        return taxableAmount * (taxRate / 100);
-      },
-
-      getTotal: () => {
-        const { getSubtotal, getDiscountAmount, getTaxAmount } = get();
-        return getSubtotal() - getDiscountAmount() + getTaxAmount();
-      },
     }),
     {
       name: 'pos-cart-storage',
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
-        cart: state.cart,
+        items: state.items,
         selectedCustomer: state.selectedCustomer,
         heldTransactions: state.heldTransactions,
-        cartDiscount: state.cartDiscount,
-        cartDiscountType: state.cartDiscountType,
+        globalDiscount: state.globalDiscount,
+        globalDiscountType: state.globalDiscountType,
         taxRate: state.taxRate,
       }),
     }

@@ -67,7 +67,7 @@ const mainNavItems: NavItem[] = [
   },
   {
     title: 'POS',
-    url: '/dashboard/pos',
+    url: '/pos',
     icon: ShoppingCart,
   },
   {
